@@ -131,6 +131,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fedeveloper95.med.elements.NotificationsSettingsActivity.FullscreenNotifsHandler
 import com.fedeveloper95.med.services.AppLockManager
 import com.fedeveloper95.med.services.HandoffHelper
+import com.fedeveloper95.med.services.InventoryPrefs
 import com.fedeveloper95.med.services.MedApp
 import com.fedeveloper95.med.services.MedData
 import com.fedeveloper95.med.services.MedViewModel
@@ -260,7 +261,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var currentDob by remember { mutableStateOf(prefs.getString("profile_dob", "") ?: "") }
-            var inventoryEnabled by remember { mutableStateOf(prefs.getBoolean("pref_inventory_enabled", true)) }
+            var showInventoryTab by remember { mutableStateOf(InventoryPrefs.showTab(prefs)) }
 
             val currentVersionName = remember {
                 try {
@@ -282,7 +283,7 @@ class MainActivity : ComponentActivity() {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
 
-                val update = Updater.checkForUpdates(currentVersionName)
+                val update = Updater.checkForUpdates(currentVersionName, Updater.getSelectedVariant(context))
                 if (update != null) Updater.showUpdateNotification(context, update)
             }
 
@@ -317,8 +318,8 @@ class MainActivity : ComponentActivity() {
                             "profile_dob" -> currentDob =
                                 sharedPreferences.getString("profile_dob", "") ?: ""
 
-                            "pref_inventory_enabled" -> inventoryEnabled =
-                                sharedPreferences.getBoolean("pref_inventory_enabled", true)
+                            InventoryPrefs.KEY_SHOW_TAB -> showInventoryTab =
+                                sharedPreferences.getBoolean(InventoryPrefs.KEY_SHOW_TAB, InventoryPrefs.DEFAULT_SHOW_TAB)
                         }
                     }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -334,9 +335,10 @@ class MainActivity : ComponentActivity() {
                     sortOrder = currentSortOrder,
                     presets = currentPresets,
                     useBottomSheet = useBottomSheet,
-                    isExpandedScreen = windowSizeClass.widthSizeClass == WindowWidthSizeClass.Expanded,
+                    windowWidthSizeClass = windowSizeClass.widthSizeClass,
                     showCommunitySheet = showCommunitySheet,
                     userDob = currentDob,
+                    showInventoryTab = showInventoryTab,
                     onCommunitySheetDismiss = {
                         showCommunitySheet = false
                         prefs.edit()

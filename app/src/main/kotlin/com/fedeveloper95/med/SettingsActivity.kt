@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Event
@@ -96,6 +97,7 @@ import com.fedeveloper95.med.BuildConfig
 import com.fedeveloper95.med.elements.SettingsActivity.OrderPopup
 import com.fedeveloper95.med.elements.SettingsActivity.StartWeekPopup
 import com.fedeveloper95.med.services.AppLockManager
+import com.fedeveloper95.med.services.InventoryPrefs
 import com.fedeveloper95.med.ui.theme.GoogleSansFlex
 import com.fedeveloper95.med.ui.theme.MedTheme
 
@@ -160,6 +162,9 @@ fun SettingsScreen(
     var sortOrder by remember { mutableStateOf(prefs.getString(PREF_SORT_ORDER, "time") ?: "time") }
     var appLockEnabled by remember {
         mutableStateOf(prefs.getBoolean("pref_app_lock", false))
+    }
+    var showInventoryTab by remember {
+        mutableStateOf(InventoryPrefs.showTab(prefs))
     }
 
     var showWeekStartDialog by remember { mutableStateOf(false) }
@@ -243,6 +248,35 @@ fun SettingsScreen(
 
                 item {
                     Text(
+                        text = stringResource(R.string.backup_title),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = GoogleSansFlex,
+                            fontWeight = FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                        WearSegmentedItem(
+                            icon = Icons.Rounded.CloudSync,
+                            title = stringResource(R.string.backup_title),
+                            subtitle = stringResource(R.string.backup_settings_desc),
+                            containerColor = Color(0xFFA1C9FF),
+                            iconColor = Color(0xFF0641A0),
+                            index = 0,
+                            count = 1,
+                            onClick = {
+                                val intent = Intent(context, BackupSettingsActivity::class.java)
+                                context.startActivity(intent)
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(32.dp))
+                }
+
+                item {
+                    Text(
                         text = stringResource(R.string.settings_header_customization),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = GoogleSansFlex,
@@ -257,7 +291,7 @@ fun SettingsScreen(
                             selected = false,
                             onClick = {},
                             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 4),
                             content = {
                                 Row(
                                     modifier = Modifier
@@ -389,7 +423,7 @@ fun SettingsScreen(
                             containerColor = Color(0xFFffb683),
                             iconColor = Color(0xFF753403),
                             index = 1,
-                            count = 3,
+                            count = 4,
                             onClick = { showWeekStartDialog = true }
                         )
 
@@ -400,8 +434,46 @@ fun SettingsScreen(
                             containerColor = Color(0xFF40C4FF),
                             iconColor = Color(0xFF003B5C),
                             index = 2,
-                            count = 3,
+                            count = 4,
                             onClick = { showSortDialog = true }
+                        )
+
+                        val handleInventoryTabToggle = { isChecked: Boolean ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showInventoryTab = isChecked
+                            prefs.edit().putBoolean(InventoryPrefs.KEY_SHOW_TAB, isChecked).apply()
+                        }
+
+                        SettingsSegmentedItem(
+                            icon = ImageVector.vectorResource(R.drawable.ic_inventory),
+                            title = stringResource(R.string.inventory_master_toggle_tab_title),
+                            subtitle = stringResource(R.string.inventory_master_toggle_desc),
+                            containerColor = Color(0xFF80DA88),
+                            iconColor = Color(0xFF00522C),
+                            index = 3,
+                            count = 4,
+                            onClick = { handleInventoryTabToggle(!showInventoryTab) },
+                            trailingContent = {
+                                Switch(
+                                    checked = showInventoryTab,
+                                    onCheckedChange = handleInventoryTabToggle,
+                                    thumbContent = {
+                                        if (showInventoryTab) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(SwitchDefaults.IconSize),
+                                            )
+                                        }
+                                    }
+                                )
+                            }
                         )
                     }
                     Spacer(modifier = Modifier.height(32.dp))

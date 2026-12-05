@@ -2,17 +2,22 @@
     ExperimentalMaterial3ExpressiveApi::class,
     androidx.compose.ui.text.ExperimentalTextApi::class,
     ExperimentalFoundationApi::class,
-    ExperimentalMaterial3Api::class
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class
 )
 
 package com.fedeveloper95.med.elements.MainActivity.Tabs
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -23,6 +28,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,11 +38,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -43,18 +52,19 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,13 +76,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.fedeveloper95.med.ExpressiveIconButton
 import com.fedeveloper95.med.ItemType
+import com.fedeveloper95.med.PREF_WEEK_START
 import com.fedeveloper95.med.R
 import com.fedeveloper95.med.services.MedData
 import com.fedeveloper95.med.services.MedViewModel
@@ -89,6 +102,12 @@ import java.util.Locale
 enum class DayStatus {
     ALL_TAKEN, PARTIAL, NONE_TAKEN, NO_MEDS, FUTURE
 }
+
+private class MonthStats(
+    val streak: Int,
+    val adherence: Int,
+    val missedPerWeek: String
+)
 
 fun getScheduledMedsForDate(date: LocalDate, items: List<MedData>): List<MedData> {
     val scheduled = items.filter { item ->
@@ -119,7 +138,55 @@ fun getStatusForDate(date: LocalDate, items: List<MedData>): DayStatus {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+private fun computeMonthStats(month: YearMonth, meds: List<MedData>, today: LocalDate): MonthStats {
+    val empty = MonthStats(0, 0, "0.0")
+    if (meds.isEmpty()) return empty
+
+    val monthStart = month.atDay(1)
+    val monthEnd = month.atEndOfMonth()
+    if (monthStart.isAfter(today)) return empty
+
+    val evalEnd = if (monthEnd.isAfter(today)) today else monthEnd
+
+    var totalScheduled = 0
+    var totalTaken = 0
+    var totalMissed = 0
+    var currentStreak = 0
+    var maxStreak = 0
+
+    var dateCursor = monthStart
+    while (!dateCursor.isAfter(evalEnd)) {
+        val scheduled = getScheduledMedsForDate(dateCursor, meds)
+        if (scheduled.isNotEmpty()) {
+            val takenCount = scheduled.count { it.takenHistory.containsKey(dateCursor) }
+            val scheduledCount = scheduled.size
+
+            val countForStats = !dateCursor.isEqual(today) || takenCount > 0
+
+            if (countForStats) {
+                totalScheduled += scheduledCount
+                totalTaken += takenCount
+                totalMissed += (scheduledCount - takenCount)
+            }
+
+            if (takenCount == scheduledCount && scheduledCount > 0) {
+                currentStreak++
+                if (currentStreak > maxStreak) maxStreak = currentStreak
+            } else if (countForStats) {
+                currentStreak = 0
+            }
+        }
+        dateCursor = dateCursor.plusDays(1)
+    }
+
+    val adherence = if (totalScheduled > 0) (totalTaken * 100f / totalScheduled).toInt() else 0
+    val totalDays = maxOf(1L, ChronoUnit.DAYS.between(monthStart, evalEnd.plusDays(1)))
+    val weeks = maxOf(1f, totalDays / 7f)
+    val missedPerWeek = String.format(Locale.US, "%.1f", totalMissed / weeks)
+
+    return MonthStats(maxStreak, adherence, missedPerWeek)
+}
+
 @Composable
 fun StatsTab(
     viewModel: MedViewModel,
@@ -133,71 +200,27 @@ fun StatsTab(
 
     val today = LocalDate.now()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isExpanded =
         configuration.screenWidthDp > 600 || configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    val allMeds = viewModel.items.filter { it.type == ItemType.Medicine }
-
-    val stats = remember(currentMonth, allMeds, today) {
-        var streakCalc = 0
-        var adherenceCalc = 0
-        var missedPerWeekCalc = "0.0"
-
-        if (allMeds.isNotEmpty()) {
-            val monthStart = currentMonth.atDay(1)
-            val monthEnd = currentMonth.atEndOfMonth()
-
-            if (!monthStart.isAfter(today)) {
-                val evalEnd = if (monthEnd.isAfter(today)) today else monthEnd
-
-                var totalScheduled = 0
-                var totalTaken = 0
-                var totalMissed = 0
-
-                var currentStreak = 0
-                var maxStreak = 0
-
-                var dateCursor = monthStart
-                while (!dateCursor.isAfter(evalEnd)) {
-                    val scheduled = getScheduledMedsForDate(dateCursor, allMeds)
-                    if (scheduled.isNotEmpty()) {
-                        val takenCount = scheduled.count { it.takenHistory.containsKey(dateCursor) }
-                        val scheduledCount = scheduled.size
-
-                        val countForStats = !dateCursor.isEqual(today) || takenCount > 0
-
-                        if (countForStats) {
-                            totalScheduled += scheduledCount
-                            totalTaken += takenCount
-                            totalMissed += (scheduledCount - takenCount)
-                        }
-
-                        if (takenCount == scheduledCount && scheduledCount > 0) {
-                            currentStreak++
-                            if (currentStreak > maxStreak) maxStreak = currentStreak
-                        } else if (countForStats) {
-                            currentStreak = 0
-                        }
-                    }
-                    dateCursor = dateCursor.plusDays(1)
-                }
-
-                streakCalc = maxStreak
-                adherenceCalc =
-                    if (totalScheduled > 0) (totalTaken * 100f / totalScheduled).toInt() else 0
-                val totalDays =
-                    Math.max(1L, ChronoUnit.DAYS.between(monthStart, evalEnd.plusDays(1)))
-                val weeks = Math.max(1f, totalDays / 7f)
-                missedPerWeekCalc = String.format(Locale.US, "%.1f", totalMissed / weeks)
+    val prefs = remember { context.getSharedPreferences("med_settings", Context.MODE_PRIVATE) }
+    var weekStart by remember { mutableStateOf(prefs.getString(PREF_WEEK_START, "monday") ?: "monday") }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
+            if (key == PREF_WEEK_START) {
+                weekStart = sharedPreferences.getString(PREF_WEEK_START, "monday") ?: "monday"
             }
         }
-        Triple(streakCalc, adherenceCalc, missedPerWeekCalc)
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+    val firstDayOfWeek = if (weekStart == "sunday") DayOfWeek.SUNDAY else DayOfWeek.MONDAY
 
-    val streak = stats.first
-    val adherence = stats.second
-    val missedPerWeekStr = stats.third
+    val itemsSnapshot = viewModel.items.toList()
+    val allMeds = remember(itemsSnapshot) { itemsSnapshot.filter { it.type == ItemType.Medicine } }
+    val stats = remember(currentMonth, allMeds, today) { computeMonthStats(currentMonth, allMeds, today) }
 
     var isRefreshing by remember { mutableStateOf(false) }
     val pullRefreshState = rememberPullToRefreshState()
@@ -248,19 +271,15 @@ fun StatsTab(
                             verticalAlignment = Alignment.Top
                         ) {
                             Box(modifier = Modifier.weight(1f)) {
-                                StatsSummaryCard(
-                                    streak = streak.toString(),
-                                    adherence = "$adherence%",
-                                    missedPerWeek = missedPerWeekStr,
-                                    isVertical = true
-                                )
+                                StatsSummary(stats = stats, isVertical = true)
                             }
                             Box(modifier = Modifier.weight(1.5f)) {
                                 CalendarCard(
                                     currentMonth = currentMonth,
                                     pagerState = pagerState,
                                     today = today,
-                                    items = viewModel.items,
+                                    items = itemsSnapshot,
+                                    firstDayOfWeek = firstDayOfWeek,
                                     onNavigateToHome = onNavigateToHome,
                                     initialPage = initialPage
                                 )
@@ -268,18 +287,14 @@ fun StatsTab(
                         }
                     } else {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            StatsSummaryCard(
-                                streak = streak.toString(),
-                                adherence = "$adherence%",
-                                missedPerWeek = missedPerWeekStr,
-                                isVertical = false
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
+                            StatsSummary(stats = stats, isVertical = false)
+                            Spacer(modifier = Modifier.height(16.dp))
                             CalendarCard(
                                 currentMonth = currentMonth,
                                 pagerState = pagerState,
                                 today = today,
-                                items = viewModel.items,
+                                items = itemsSnapshot,
+                                firstDayOfWeek = firstDayOfWeek,
                                 onNavigateToHome = onNavigateToHome,
                                 initialPage = initialPage
                             )
@@ -293,18 +308,14 @@ fun StatsTab(
 }
 
 @Composable
-fun StatsSummaryCard(
-    streak: String,
-    adherence: String,
-    missedPerWeek: String,
-    isVertical: Boolean = false
-) {
+private fun StatsSummary(stats: MonthStats, isVertical: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+        ),
+        elevation = CardDefaults.cardElevation(0.dp)
     ) {
         if (isVertical) {
             Column(
@@ -314,30 +325,7 @@ fun StatsSummaryCard(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                StatItem(
-                    icon = Icons.Rounded.LocalFireDepartment,
-                    value = streak,
-                    label = stringResource(R.string.stats_streak_label),
-                    iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    backgroundRes = R.drawable.ic_ghost
-                )
-                StatItem(
-                    icon = Icons.Rounded.CheckCircle,
-                    value = adherence,
-                    label = stringResource(R.string.stats_on_time_label),
-                    iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    backgroundRes = R.drawable.ic_twelve_sided_cookie
-                )
-                StatItem(
-                    icon = Icons.Rounded.Warning,
-                    value = missedPerWeek,
-                    label = stringResource(R.string.stats_missed_label),
-                    iconColor = MaterialTheme.colorScheme.onErrorContainer,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    backgroundRes = R.drawable.ic_pentagon
-                )
+                StatItems(stats = stats)
             }
         } else {
             Row(
@@ -347,78 +335,42 @@ fun StatsSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatItem(
-                    icon = Icons.Rounded.LocalFireDepartment,
-                    value = streak,
-                    label = stringResource(R.string.stats_streak_label),
-                    iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    backgroundRes = R.drawable.ic_ghost
-                )
-                StatItem(
-                    icon = Icons.Rounded.CheckCircle,
-                    value = adherence,
-                    label = stringResource(R.string.stats_on_time_label),
-                    iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    backgroundRes = R.drawable.ic_twelve_sided_cookie
-                )
-                StatItem(
-                    icon = Icons.Rounded.Warning,
-                    value = missedPerWeek,
-                    label = stringResource(R.string.stats_missed_label),
-                    iconColor = MaterialTheme.colorScheme.onErrorContainer,
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    backgroundRes = R.drawable.ic_pentagon
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun CalendarCard(
-    currentMonth: YearMonth,
-    pagerState: PagerState,
-    today: LocalDate,
-    items: List<MedData>,
-    onNavigateToHome: (LocalDate) -> Unit,
-    initialPage: Int
-) {
-    val scope = rememberCoroutineScope()
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            CalendarHeader(
-                currentMonth = currentMonth,
-                onPreviousMonth = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                onNextMonth = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } }
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxWidth()
-            ) { page ->
-                val pageMonth = YearMonth.now().plusMonths((page - initialPage).toLong())
-                CalendarGrid(
-                    currentMonth = pageMonth,
-                    today = today,
-                    onDateClick = onNavigateToHome,
-                    getStatusForDate = { date -> getStatusForDate(date, items) }
-                )
+                StatItems(stats = stats)
             }
         }
     }
 }
 
 @Composable
-fun StatItem(
+private fun StatItems(stats: MonthStats) {
+    StatItem(
+        icon = Icons.Rounded.LocalFireDepartment,
+        value = stats.streak.toString(),
+        label = stringResource(R.string.stats_streak_label),
+        iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        backgroundRes = R.drawable.ic_ghost
+    )
+    StatItem(
+        icon = Icons.Rounded.CheckCircle,
+        value = "${stats.adherence}%",
+        label = stringResource(R.string.stats_on_time_label),
+        iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        backgroundRes = R.drawable.ic_twelve_sided_cookie
+    )
+    StatItem(
+        icon = Icons.Rounded.Warning,
+        value = stats.missedPerWeek,
+        label = stringResource(R.string.stats_missed_label),
+        iconColor = MaterialTheme.colorScheme.onErrorContainer,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        backgroundRes = R.drawable.ic_pentagon
+    )
+}
+
+@Composable
+private fun StatItem(
     icon: ImageVector,
     value: String,
     label: String,
@@ -426,9 +378,7 @@ fun StatItem(
     containerColor: Color,
     backgroundRes: Int
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier.size(56.dp),
             contentAlignment = Alignment.Center
@@ -449,7 +399,7 @@ fun StatItem(
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             fontFamily = GoogleSansFlex,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -458,70 +408,143 @@ fun StatItem(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             fontFamily = GoogleSansFlex,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
         )
     }
 }
 
 @Composable
-fun CalendarHeader(
+private fun CalendarCard(
+    currentMonth: YearMonth,
+    pagerState: PagerState,
+    today: LocalDate,
+    items: List<MedData>,
+    firstDayOfWeek: DayOfWeek,
+    onNavigateToHome: (LocalDate) -> Unit,
+    initialPage: Int
+) {
+    val scope = rememberCoroutineScope()
+    val isCurrentMonth = pagerState.currentPage == initialPage
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        elevation = CardDefaults.cardElevation(0.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            CalendarHeader(
+                currentMonth = currentMonth,
+                onPreviousMonth = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
+                onNextMonth = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) } }
+            )
+
+            AnimatedVisibility(
+                visible = !isCurrentMonth,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                AssistChip(
+                    onClick = { scope.launch { pagerState.animateScrollToPage(initialPage) } },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.stats_today_action),
+                            fontFamily = GoogleSansFlex
+                        )
+                    },
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth()
+            ) { page ->
+                val pageMonth = YearMonth.now().plusMonths((page - initialPage).toLong())
+                CalendarGrid(
+                    currentMonth = pageMonth,
+                    today = today,
+                    firstDayOfWeek = firstDayOfWeek,
+                    onDateClick = onNavigateToHome,
+                    getStatusForDate = { date -> getStatusForDate(date, items) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            CalendarLegend()
+        }
+    }
+}
+
+@Composable
+private fun CalendarHeader(
     currentMonth: YearMonth,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit
 ) {
-    val monthName =
-        currentMonth.month.getDisplayName(TextStyle.FULL, LocalLocale.current.platformLocale)
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(LocalLocale.current.platformLocale) else it.toString() }
+    val locale = LocalLocale.current.platformLocale
+    val monthName = currentMonth.month.getDisplayName(TextStyle.FULL, locale)
+        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
+    val title = "$monthName ${currentMonth.year}"
+    val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onPreviousMonth) {
-            Icon(
-                Icons.Rounded.ChevronLeft,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Text(
-            text = "$monthName ${currentMonth.year}",
-            style = MaterialTheme.typography.titleLarge,
-            fontFamily = GoogleSansFlex,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+        ExpressiveIconButton(
+            onClick = onPreviousMonth,
+            icon = Icons.Rounded.ChevronLeft,
+            contentDescription = stringResource(R.string.stats_previous_month),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface
         )
-        IconButton(onClick = onNextMonth) {
-            Icon(
-                Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface
+        AnimatedContent(
+            targetState = title,
+            transitionSpec = {
+                fadeIn(animationSpec = fadeSpec) togetherWith fadeOut(animationSpec = fadeSpec)
+            },
+            label = "month_title"
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = GoogleSansFlex,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
+        ExpressiveIconButton(
+            onClick = onNextMonth,
+            icon = Icons.Rounded.ChevronRight,
+            contentDescription = stringResource(R.string.stats_next_month),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
 @Composable
-fun CalendarGrid(
+private fun CalendarGrid(
     currentMonth: YearMonth,
     today: LocalDate,
+    firstDayOfWeek: DayOfWeek,
     onDateClick: (LocalDate) -> Unit,
     getStatusForDate: (LocalDate) -> DayStatus
 ) {
-    val daysOfWeek = listOf(
-        DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
-        DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY
-    )
+    val locale = LocalLocale.current.platformLocale
+    val daysOfWeek = List(7) { firstDayOfWeek.plus(it.toLong()) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth()) {
             daysOfWeek.forEach { dayOfWeek ->
                 Text(
-                    text = dayOfWeek.getDisplayName(
-                        TextStyle.SHORT,
-                        LocalLocale.current.platformLocale
-                    ),
+                    text = dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
@@ -535,38 +558,28 @@ fun CalendarGrid(
 
         val firstDayOfMonth = currentMonth.atDay(1)
         val daysInMonth = currentMonth.lengthOfMonth()
-        val firstDayOfWeekIndex = firstDayOfMonth.dayOfWeek.value - 1
+        val offset = (firstDayOfMonth.dayOfWeek.value - firstDayOfWeek.value + 7) % 7
+        val rows = (offset + daysInMonth + 6) / 7
 
-        var currentDay = 1
-
-        while (currentDay <= daysInMonth) {
+        for (week in 0 until rows) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                for (i in 0..6) {
-                    if (currentDay == 1 && i < firstDayOfWeekIndex) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                        )
-                    } else if (currentDay > daysInMonth) {
+                for (column in 0..6) {
+                    val dayNumber = week * 7 + column - offset + 1
+                    if (dayNumber < 1 || dayNumber > daysInMonth) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
                         )
                     } else {
-                        val date = currentMonth.atDay(currentDay)
-                        val status = getStatusForDate(date)
-                        val isToday = date == today
-
+                        val date = currentMonth.atDay(dayNumber)
                         CalendarDayCell(
                             date = date,
-                            status = status,
-                            isToday = isToday,
+                            status = getStatusForDate(date),
+                            isToday = date == today,
                             modifier = Modifier.weight(1f),
                             onClick = { onDateClick(date) }
                         )
-                        currentDay++
                     }
                 }
             }
@@ -575,7 +588,7 @@ fun CalendarGrid(
 }
 
 @Composable
-fun CalendarDayCell(
+private fun CalendarDayCell(
     date: LocalDate,
     status: DayStatus,
     isToday: Boolean,
@@ -590,7 +603,7 @@ fun CalendarDayCell(
             DayStatus.NO_MEDS -> Color.Transparent
             DayStatus.FUTURE -> Color.Transparent
         },
-        animationSpec = tween(300),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "cell_color"
     )
 
@@ -606,25 +619,19 @@ fun CalendarDayCell(
     val isPressed by interactionSource.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
         targetValue = if (isPressed) 15 else 50,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "corner"
     )
+    val shape = RoundedCornerShape(cornerPercent.coerceIn(0, 100))
 
     Box(
         modifier = modifier
             .aspectRatio(1f)
             .padding(4.dp)
-            .clip(RoundedCornerShape(cornerPercent))
+            .clip(shape)
             .background(containerColor)
             .then(
-                if (isToday) Modifier.border(
-                    3.dp,
-                    MaterialTheme.colorScheme.primary,
-                    RoundedCornerShape(cornerPercent)
-                )
+                if (isToday) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape)
                 else Modifier
             )
             .clickable(
@@ -639,6 +646,56 @@ fun CalendarDayCell(
             fontFamily = GoogleSansFlex,
             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
             color = textColor
+        )
+    }
+}
+
+@Composable
+private fun CalendarLegend() {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        LegendItem(
+            color = MaterialTheme.colorScheme.primary,
+            label = stringResource(R.string.stats_legend_all_taken)
+        )
+        LegendItem(
+            color = MaterialTheme.colorScheme.secondary,
+            label = stringResource(R.string.stats_legend_partial)
+        )
+        LegendItem(
+            color = MaterialTheme.colorScheme.error,
+            label = stringResource(R.string.stats_legend_missed)
+        )
+        LegendItem(
+            color = Color.Transparent,
+            label = stringResource(R.string.stats_today_action),
+            outlined = true
+        )
+    }
+}
+
+@Composable
+private fun LegendItem(color: Color, label: String, outlined: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(color)
+                .then(
+                    if (outlined) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    else Modifier
+                )
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = GoogleSansFlex,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

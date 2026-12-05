@@ -44,18 +44,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -64,6 +68,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,6 +102,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -450,45 +456,145 @@ fun MedicineBottomSheet(
 
                         Spacer(modifier = Modifier.width(12.dp))
 
-                        ExposedDropdownMenuBox(
-                            expanded = expandedTitleType,
-                            onExpandedChange = { expandedTitleType = it }
-                        ) {
+                        if (isCustomTypeActive) {
+                            val confirmCustomType = {
+                                val name = customTitleText.trim()
+                                if (name.isNotEmpty()) {
+                                    val existingIndex = allTypeOptions.dropLast(1)
+                                        .indexOfFirst { it.equals(name, ignoreCase = true) }
+                                    if (existingIndex >= 0) {
+                                        selectedTypeIndex = existingIndex
+                                    } else {
+                                        val updated = customTypes + name
+                                        customTypes = updated
+                                        saveCustomTypes(updated)
+                                        selectedTypeIndex = baseTypeOptions.size + updated.lastIndex
+                                    }
+                                    customTitleText = ""
+                                    isCustomTypeActive = false
+                                }
+                            }
+                            val customFocusRequester = remember { FocusRequester() }
+                            LaunchedEffect(Unit) { customFocusRequester.requestFocus() }
                             OutlinedTextField(
-                                value = allTypeOptions.getOrElse(selectedTypeIndex) { typeMedicineStr },
-                                onValueChange = {},
-                                readOnly = true,
+                                value = customTitleText,
+                                onValueChange = { if (it.length <= 24) customTitleText = it },
+                                placeholder = {
+                                    Text(
+                                        stringResource(R.string.custom_type_hint),
+                                        fontFamily = GoogleSansFlex
+                                    )
+                                },
                                 trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedTitleType)
+                                    Row {
+                                        IconButton(onClick = confirmCustomType) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = stringResource(R.string.ok_action)
+                                            )
+                                        }
+                                        IconButton(onClick = {
+                                            customTitleText = ""
+                                            isCustomTypeActive = false
+                                        }) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.cancel_action)
+                                            )
+                                        }
+                                    }
                                 },
                                 modifier = Modifier
-                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                    .widthIn(min = 140.dp, max = 220.dp),
+                                    .weight(1f, fill = false)
+                                    .widthIn(min = 180.dp, max = 300.dp)
+                                    .focusRequester(customFocusRequester),
                                 textStyle = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = GoogleSansFlex,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                singleLine = true
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { confirmCustomType() })
                             )
-
-                            ExposedDropdownMenu(
+                        } else {
+                            ExposedDropdownMenuBox(
                                 expanded = expandedTitleType,
-                                onDismissRequest = { expandedTitleType = false },
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                onExpandedChange = { expandedTitleType = it }
                             ) {
-                                allTypeOptions.forEachIndexed { index, selectionOption ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                selectionOption,
-                                                fontFamily = GoogleSansFlex
+                                OutlinedTextField(
+                                    value = allTypeOptions.getOrElse(selectedTypeIndex) { typeMedicineStr },
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    trailingIcon = {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedTitleType)
+                                    },
+                                    modifier = Modifier
+                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                        .widthIn(min = 140.dp, max = 220.dp),
+                                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = GoogleSansFlex,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    singleLine = true
+                                )
+
+                                DropdownMenuPopup(
+                                    expanded = expandedTitleType,
+                                    onDismissRequest = { expandedTitleType = false }
+                                ) {
+                                    DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                                        allTypeOptions.forEachIndexed { index, selectionOption ->
+                                            val itemShape = when (index) {
+                                                0 -> if (allTypeOptions.size == 1) MenuDefaults.standaloneItemShape else MenuDefaults.leadingItemShape
+                                                allTypeOptions.lastIndex -> MenuDefaults.trailingItemShape
+                                                else -> MenuDefaults.middleItemShape
+                                            }
+                                            val isCustomEntry = index >= baseTypeOptions.size &&
+                                                    index < baseTypeOptions.size + customTypes.size
+                                            val isCustomAction = index == allTypeOptions.lastIndex
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        selectionOption,
+                                                        fontFamily = GoogleSansFlex
+                                                    )
+                                                },
+                                                onClick = {
+                                                    expandedTitleType = false
+                                                    if (isCustomAction) {
+                                                        customTitleText = ""
+                                                        isCustomTypeActive = true
+                                                    } else {
+                                                        selectedTypeIndex = index
+                                                    }
+                                                },
+                                                shape = itemShape,
+                                                leadingIcon = if (isCustomAction) {
+                                                    { Icon(Icons.Rounded.Add, contentDescription = null) }
+                                                } else null,
+                                                trailingContent = if (isCustomEntry) {
+                                                    {
+                                                        IconButton(onClick = {
+                                                            val customPosition = index - baseTypeOptions.size
+                                                            val updated = customTypes.filterIndexed { i, _ -> i != customPosition }
+                                                            customTypes = updated
+                                                            saveCustomTypes(updated)
+                                                            selectedTypeIndex = when {
+                                                                selectedTypeIndex == index -> 0
+                                                                selectedTypeIndex > index -> selectedTypeIndex - 1
+                                                                else -> selectedTypeIndex
+                                                            }
+                                                        }) {
+                                                            Icon(
+                                                                Icons.Rounded.Close,
+                                                                contentDescription = stringResource(R.string.delete_custom_type_desc)
+                                                            )
+                                                        }
+                                                    }
+                                                } else null
                                             )
-                                        },
-                                        onClick = {
-                                            selectedTypeIndex = index
-                                            expandedTitleType = false
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -629,19 +735,26 @@ fun MedicineBottomSheet(
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedUnit) },
                                 singleLine = true
                             )
-                            ExposedDropdownMenu(
+                            DropdownMenuPopup(
                                 expanded = expandedUnit,
-                                onDismissRequest = { expandedUnit = false },
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                onDismissRequest = { expandedUnit = false }
                             ) {
-                                defaultUnits.forEach { u ->
-                                    DropdownMenuItem(
-                                        text = { Text(u, fontFamily = GoogleSansFlex) },
-                                        onClick = {
-                                            unit = u
-                                            expandedUnit = false
+                                DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                                    defaultUnits.forEachIndexed { index, u ->
+                                        val itemShape = when (index) {
+                                            0 -> if (defaultUnits.size == 1) MenuDefaults.standaloneItemShape else MenuDefaults.leadingItemShape
+                                            defaultUnits.lastIndex -> MenuDefaults.trailingItemShape
+                                            else -> MenuDefaults.middleItemShape
                                         }
-                                    )
+                                        DropdownMenuItem(
+                                            text = { Text(u, fontFamily = GoogleSansFlex) },
+                                            onClick = {
+                                                unit = u
+                                                expandedUnit = false
+                                            },
+                                            shape = itemShape
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -900,24 +1013,31 @@ fun MedicineBottomSheet(
                                         textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center)
                                     )
 
-                                    ExposedDropdownMenu(
+                                    DropdownMenuPopup(
                                         expanded = expandedInterval,
-                                        onDismissRequest = { expandedInterval = false },
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        onDismissRequest = { expandedInterval = false }
                                     ) {
-                                        options.forEachIndexed { index, selectionOption ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        selectionOption,
-                                                        fontFamily = GoogleSansFlex
-                                                    )
-                                                },
-                                                onClick = {
-                                                    intervalUnit = index
-                                                    expandedInterval = false
+                                        DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                                            options.forEachIndexed { index, selectionOption ->
+                                                val itemShape = when (index) {
+                                                    0 -> if (options.size == 1) MenuDefaults.standaloneItemShape else MenuDefaults.leadingItemShape
+                                                    options.lastIndex -> MenuDefaults.trailingItemShape
+                                                    else -> MenuDefaults.middleItemShape
                                                 }
-                                            )
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            selectionOption,
+                                                            fontFamily = GoogleSansFlex
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        intervalUnit = index
+                                                        expandedInterval = false
+                                                    },
+                                                    shape = itemShape
+                                                )
+                                            }
                                         }
                                     }
                                 }

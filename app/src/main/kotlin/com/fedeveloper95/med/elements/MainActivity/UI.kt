@@ -9,8 +9,12 @@ import android.content.SharedPreferences
 import android.graphics.Color.parseColor
 import android.os.Build
 import android.view.WindowInsetsController
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -55,13 +59,15 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,6 +116,7 @@ import com.fedeveloper95.med.InventoryActivity
 import com.fedeveloper95.med.ItemType
 import com.fedeveloper95.med.R
 import com.fedeveloper95.med.SettingsActivity
+import com.fedeveloper95.med.services.InventoryPrefs
 import com.fedeveloper95.med.services.MedData
 import com.fedeveloper95.med.ui.theme.GoogleSansFlex
 import kotlinx.coroutines.delay
@@ -121,16 +128,19 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
 
+private enum class TopBarActions { FULL, MENU, SETTINGS_ONLY }
+
 @Composable
 fun MedTopAppBar(
     selectedTab: Int,
     selectedDate: LocalDate,
-    onShowDatePicker: () -> Unit
+    onShowDatePicker: () -> Unit,
+    showCalendarAction: Boolean = true
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val prefs = remember { context.getSharedPreferences("med_settings", Context.MODE_PRIVATE) }
-    var inventoryEnabled by remember { mutableStateOf(prefs.getBoolean("pref_inventory_enabled", true)) }
+    var showInventoryTab by remember { mutableStateOf(InventoryPrefs.showTab(prefs)) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(activity) {
@@ -144,8 +154,8 @@ fun MedTopAppBar(
 
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sharedPreferences, key ->
-            if (key == "pref_inventory_enabled") {
-                inventoryEnabled = sharedPreferences.getBoolean(key, true)
+            if (key == InventoryPrefs.KEY_SHOW_TAB) {
+                showInventoryTab = sharedPreferences.getBoolean(key, InventoryPrefs.DEFAULT_SHOW_TAB)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -166,29 +176,146 @@ fun MedTopAppBar(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        if (!inventoryEnabled) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (selectedTab == 0) {
-                    ExpressiveIconButton(
-                        onClick = {
-                            val intent = Intent(context, EditModeActivity::class.java).apply {
-                                putExtra("SELECTED_DATE", selectedDate.toEpochDay())
+        val actionsState = when {
+            selectedTab != 0 -> TopBarActions.SETTINGS_ONLY
+            showInventoryTab -> TopBarActions.FULL
+            else -> TopBarActions.MENU
+        }
+
+        AnimatedContent(
+            targetState = actionsState,
+            transitionSpec = {
+                fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(120)) using
+                        SizeTransform(clip = false) { _, _ -> tween(250, easing = FastOutSlowInEasing) }
+            },
+            contentAlignment = Alignment.CenterEnd,
+            label = "top_bar_actions_transition"
+        ) { state ->
+            if (state != TopBarActions.SETTINGS_ONLY) {
+                if (state == TopBarActions.FULL) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExpressiveIconButton(
+                            onClick = {
+                                val intent = Intent(context, EditModeActivity::class.java).apply {
+                                    putExtra("SELECTED_DATE", selectedDate.toEpochDay())
+                                }
+                                context.startActivity(intent)
+                            },
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.edit_mode_title),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (showCalendarAction) {
+                            ExpressiveIconButton(
+                                onClick = onShowDatePicker,
+                                icon = Icons.Rounded.CalendarMonth,
+                                contentDescription = stringResource(R.string.calendar_title),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        ExpressiveIconButton(
+                            onClick = {
+                                context.startActivity(Intent(context, SettingsActivity::class.java))
+                            },
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = stringResource(R.string.settings_title),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                } else {
+                    Box {
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val isPressed by interactionSource.collectIsPressedAsState()
+                        val cornerPercent by animateIntAsState(
+                            targetValue = if (isPressed) 25 else 50,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "corner"
+                        )
+
+                        Surface(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(44.dp),
+                            shape = RoundedCornerShape(cornerPercent),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            interactionSource = interactionSource
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.settings_desc)
+                                )
                             }
-                            context.startActivity(intent)
-                        },
-                        icon = Icons.Rounded.Edit,
-                        contentDescription = stringResource(R.string.edit_mode_title),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                    ExpressiveIconButton(
-                        onClick = onShowDatePicker,
-                        icon = Icons.Rounded.CalendarMonth,
-                        contentDescription = stringResource(R.string.calendar_title),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
+                        }
+
+                        DropdownMenuPopup(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 2)) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.edit_mode_title), fontFamily = GoogleSansFlex) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        val intent = Intent(context, EditModeActivity::class.java).apply {
+                                            putExtra("SELECTED_DATE", selectedDate.toEpochDay())
+                                        }
+                                        context.startActivity(intent)
+                                    },
+                                    shape = MenuDefaults.leadingItemShape,
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) }
+                                )
+                                if (showCalendarAction) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.calendar_title), fontFamily = GoogleSansFlex) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            onShowDatePicker()
+                                        },
+                                        shape = MenuDefaults.middleItemShape,
+                                        leadingIcon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.inventory_title), fontFamily = GoogleSansFlex) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        context.startActivity(Intent(context, InventoryActivity::class.java))
+                                    },
+                                    shape = MenuDefaults.trailingItemShape,
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_inventory),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
+                            DropdownMenuGroup(shapes = MenuDefaults.groupShape(1, 2)) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.settings_title), fontFamily = GoogleSansFlex) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        context.startActivity(Intent(context, SettingsActivity::class.java))
+                                    },
+                                    shape = MenuDefaults.standaloneItemShape,
+                                    leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) }
+                                )
+                            }
+                        }
+                    }
                 }
+            } else {
                 ExpressiveIconButton(
                     onClick = {
                         context.startActivity(Intent(context, SettingsActivity::class.java))
@@ -198,95 +325,6 @@ fun MedTopAppBar(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurface
                 )
-            }
-        } else {
-            Box {
-                val interactionSource = remember { MutableInteractionSource() }
-                val isPressed by interactionSource.collectIsPressedAsState()
-                val cornerPercent by animateIntAsState(
-                    targetValue = if (isPressed) 25 else 50,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "corner"
-                )
-
-                Surface(
-                    onClick = { menuExpanded = true },
-                    modifier = Modifier
-                        .width(32.dp)
-                        .height(44.dp),
-                    shape = RoundedCornerShape(cornerPercent),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    interactionSource = interactionSource
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.settings_desc)
-                        )
-                    }
-                }
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
-                ) {
-                    if (selectedTab == 0) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.edit_mode_title), fontFamily = GoogleSansFlex) },
-                            onClick = {
-                                menuExpanded = false
-                                val intent = Intent(context, EditModeActivity::class.java).apply {
-                                    putExtra("SELECTED_DATE", selectedDate.toEpochDay())
-                                }
-                                context.startActivity(intent)
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.calendar_title), fontFamily = GoogleSansFlex) },
-                            onClick = {
-                                menuExpanded = false
-                                onShowDatePicker()
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) }
-                        )
-                    }
-
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.inventory_title), fontFamily = GoogleSansFlex) },
-                        onClick = {
-                            menuExpanded = false
-                            context.startActivity(Intent(context, InventoryActivity::class.java))
-                        },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_inventory),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    )
-
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.settings_title), fontFamily = GoogleSansFlex) },
-                        onClick = {
-                            menuExpanded = false
-                            context.startActivity(Intent(context, SettingsActivity::class.java))
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) }
-                    )
-                }
             }
         }
     }

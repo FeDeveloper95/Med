@@ -46,15 +46,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -86,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import com.fedeveloper95.med.BuildConfig
 import com.fedeveloper95.med.elements.UpdaterActivity.ErrorSnackbar
 import com.fedeveloper95.med.services.UpdateStatus
+import com.fedeveloper95.med.services.UpdateVariant
 import com.fedeveloper95.med.services.Updater
 import com.fedeveloper95.med.ui.theme.GoogleSansFlex
 import com.fedeveloper95.med.ui.theme.MedTheme
@@ -168,6 +175,8 @@ fun UpdaterScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<UpdateStatus>(UpdateStatus.Idle) }
     var isDownloading by remember { mutableStateOf(false) }
+    var selectedVariant by remember { mutableStateOf(Updater.getSelectedVariant(context)) }
+    var showVariantMenu by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val errorMessage = stringResource(R.string.update_error_check)
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -275,7 +284,7 @@ fun UpdaterScreen(onBack: () -> Unit) {
             }
 
             try {
-                val update = Updater.checkForUpdates(currentVersionName)
+                val update = Updater.checkForUpdates(currentVersionName, selectedVariant)
                 status =
                     if (update != null) UpdateStatus.Available(update) else UpdateStatus.NoUpdate
             } catch (e: Exception) {
@@ -371,6 +380,57 @@ fun UpdaterScreen(onBack: () -> Unit) {
                             )
                         }
                     },
+                    actions = {
+                        if (BuildConfig.FLAVOR != "foss") {
+                            Box(modifier = Modifier.padding(end = 16.dp)) {
+                                ExpressiveIconButton(
+                                    onClick = { if (!isDownloading) showVariantMenu = true },
+                                    icon = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.menu_tooltip),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                                DropdownMenuPopup(
+                                    expanded = showVariantMenu,
+                                    onDismissRequest = { showVariantMenu = false }
+                                ) {
+                                    DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                                        UpdateVariant.entries.forEachIndexed { index, variant ->
+                                            val isSelected = variant == selectedVariant
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = stringResource(
+                                                            if (variant == UpdateVariant.Standard) R.string.update_variant_standard
+                                                            else R.string.update_variant_foss
+                                                        ),
+                                                        fontFamily = GoogleSansFlex,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showVariantMenu = false
+                                                    if (!isSelected) {
+                                                        selectedVariant = variant
+                                                        Updater.setSelectedVariant(context, variant)
+                                                        checkUpdates()
+                                                    }
+                                                },
+                                                shape = when (index) {
+                                                    0 -> MenuDefaults.leadingItemShape
+                                                    UpdateVariant.entries.lastIndex -> MenuDefaults.trailingItemShape
+                                                    else -> MenuDefaults.middleItemShape
+                                                },
+                                                trailingContent = if (isSelected) {
+                                                    { Icon(Icons.Rounded.Check, contentDescription = null) }
+                                                } else null
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
                     colors = TopAppBarDefaults.largeTopAppBarColors(
                         containerColor = topBarColor,
                         scrolledContainerColor = topBarColor
@@ -464,7 +524,8 @@ fun UpdaterScreen(onBack: () -> Unit) {
                                                 Updater.startDownload(
                                                     context,
                                                     currentStatus.info.downloadUrl,
-                                                    currentStatus.info.version
+                                                    currentStatus.info.version,
+                                                    selectedVariant
                                                 )
                                             }
                                         },

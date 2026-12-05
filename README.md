@@ -15,10 +15,6 @@ Additionally, Med includes an integrated in-app update system to ensure you are 
 
 The UI is built strictly following the latest **Material 3 Expressive** guidelines using Jetpack Compose. Designed with **Pixel** aesthetics as a priority, it functions seamlessly on any Android 8+ device, adapting perfectly across standard phones, foldables, tablets, and desktops.
 
-### :light_blue_heart: Acknowledgments
-
-Special thanks to my awesome girlfriend, [Gaia](https://github.com/Gaia-Kapo), who helped me a lot with the design choices and suggested the base idea. I love you 🩵
-
 ### :warning: Feedback
 
 Found a bug or have a feature request? **Create a new issue (preferred)** or reach me directly via [Telegram](https://t.me/fedeveloper95).

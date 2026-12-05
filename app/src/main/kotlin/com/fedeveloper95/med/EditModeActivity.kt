@@ -53,8 +53,9 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -66,6 +67,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
@@ -704,58 +706,67 @@ fun EditMedDataCard(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            DropdownMenu(
+                            DropdownMenuPopup(
                                 expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                onDismissRequest = { menuExpanded = false }
                             ) {
-                                if (currentGroupId != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            currentGroupTitle?.let {
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string.remove_from_group,
-                                                        it
-                                                    ),
-                                                    fontFamily = GoogleSansFlex
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            onRemoveFromGroup?.invoke()
-                                            menuExpanded = false
-                                        }
-                                    )
-                                } else {
-                                    if (availableGroups.isEmpty()) {
+                                DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                                    if (currentGroupId != null) {
                                         DropdownMenuItem(
                                             text = {
-                                                Text(
-                                                    "No groups available",
-                                                    fontFamily = GoogleSansFlex
-                                                )
-                                            },
-                                            onClick = { menuExpanded = false },
-                                            enabled = false
-                                        )
-                                    } else {
-                                        availableGroups.forEach { group ->
-                                            DropdownMenuItem(
-                                                text = {
+                                                currentGroupTitle?.let {
                                                     Text(
                                                         text = stringResource(
-                                                            R.string.add_to_group,
-                                                            group.divider.title
+                                                            R.string.remove_from_group,
+                                                            it
                                                         ),
                                                         fontFamily = GoogleSansFlex
                                                     )
-                                                },
-                                                onClick = {
-                                                    onAddToGroup?.invoke(group.divider.id)
-                                                    menuExpanded = false
                                                 }
+                                            },
+                                            onClick = {
+                                                onRemoveFromGroup?.invoke()
+                                                menuExpanded = false
+                                            },
+                                            shape = MenuDefaults.standaloneItemShape
+                                        )
+                                    } else {
+                                        if (availableGroups.isEmpty()) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "No groups available",
+                                                        fontFamily = GoogleSansFlex
+                                                    )
+                                                },
+                                                onClick = { menuExpanded = false },
+                                                enabled = false,
+                                                shape = MenuDefaults.standaloneItemShape
                                             )
+                                        } else {
+                                            availableGroups.forEachIndexed { index, group ->
+                                                val itemShape = when (index) {
+                                                    0 -> if (availableGroups.size == 1) MenuDefaults.standaloneItemShape else MenuDefaults.leadingItemShape
+                                                    availableGroups.lastIndex -> MenuDefaults.trailingItemShape
+                                                    else -> MenuDefaults.middleItemShape
+                                                }
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = stringResource(
+                                                                R.string.add_to_group,
+                                                                group.divider.title
+                                                            ),
+                                                            fontFamily = GoogleSansFlex
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        onAddToGroup?.invoke(group.divider.id)
+                                                        menuExpanded = false
+                                                    },
+                                                    shape = itemShape
+                                                )
+                                            }
                                         }
                                     }
                                 }

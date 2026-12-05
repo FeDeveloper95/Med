@@ -6,14 +6,18 @@ plugins {
 
 android {
     namespace = "com.fedeveloper95.med"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.fedeveloper95.med"
-        minSdk = 30
+        minSdk = 26
         targetSdk = 37
-        versionCode = 211
-        versionName = "2.1.1"
+        versionCode = 22
+        versionName = "2.2"
     }
 
     buildTypes {
@@ -39,7 +43,6 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
-    implementation(libs.androidx.compose.navigation)
     implementation(libs.androidx.compose.ui.v1110)
     implementation(libs.androidx.compose.ui.tooling.preview.v1110)
     implementation(libs.androidx.compose.material.icons.extended.v161)
@@ -51,4 +54,5 @@ dependencies {
     implementation(libs.androidx.wear.compose.navigation)
     implementation(libs.androidx.wear.remote.interactions)
     implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.watchface.complications.data.source.ktx)
 }

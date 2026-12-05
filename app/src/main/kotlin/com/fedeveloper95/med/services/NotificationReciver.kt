@@ -1,15 +1,12 @@
 package com.fedeveloper95.med.services
 
 import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.fedeveloper95.med.AlarmActivity
@@ -28,7 +25,7 @@ import java.time.temporal.ChronoUnit
 class NotificationReceiver : BroadcastReceiver() {
 
     companion object {
-        const val ALARM_CHANNEL_ID = "med_alarms_fullscreen_v1"
+        const val ALARM_CHANNEL_ID = "med_alarms_fullscreen_v2"
         const val SIMPLE_NOTIF_CHANNEL_ID = "med_alarms_simple_v1"
         const val INVENTORY_WARNING_CHANNEL_ID = "med_inventory_warning_v1"
         const val ACTION_SHOW_NOTIFICATION = "ACTION_SHOW_NOTIFICATION"
@@ -125,65 +122,27 @@ class NotificationReceiver : BroadcastReceiver() {
 
         fun checkInventoryWarning(context: Context, items: List<MedData>) {
             val prefs = context.getSharedPreferences("med_settings", Context.MODE_PRIVATE)
-            val inventoryEnabled = prefs.getBoolean("pref_inventory_enabled", true)
-            val notificationsEnabled = prefs.getBoolean("pref_inventory_notifs_enabled", true)
+            if (!InventoryPrefs.isEnabled(prefs)) return
+            if (!prefs.getBoolean(InventoryPrefs.KEY_NOTIFS, true)) return
 
-            if (!inventoryEnabled || !notificationsEnabled) return
+            for (entry in InventoryCalc.build(items, prefs)) {
+                if (entry.status != StockStatus.Low && entry.status != StockStatus.Empty) continue
+                if (entry.dailyUsage <= 0.0) continue
+                val remaining = entry.remaining ?: continue
 
-            val warningDays = prefs.getInt("pref_inventory_warning_days", 5)
-            val hiddenMeds = prefs.getStringSet("pref_inventory_hidden_meds", emptySet()) ?: emptySet()
-
-            val today = LocalDate.now()
-            val allMedicines = items.filter { it.type == ItemType.Medicine }
-
-            val groupedMedicines = allMedicines.groupBy { it.title.trim().lowercase() }
-            val activeMedicines = groupedMedicines.map { (_, list) -> list.first() }
-                .filter { !hiddenMeds.contains(it.title.trim().lowercase()) }
-
-            for (med in activeMedicines) {
-                val initialTotal = med.totalQuantity ?: continue
-                if (med.dose == null) continue
-
-                var currentTotal: Double = initialTotal
-                var dailyDose = 0.0
-
-                val specificGroup = allMedicines.filter { it.title.trim().lowercase() == med.title.trim().lowercase() }
-
-                for (item in specificGroup) {
-                    val isAfterStart = !today.isBefore(item.creationDate)
-                    val isBeforeEnd = item.endDate == null || !today.isAfter(item.endDate)
-
-                    if (isAfterStart && isBeforeEnd) {
-                        val timesPerDay = 1
-                        dailyDose += (item.dose ?: 0.0) * timesPerDay
-                    }
-
-                    item.takenHistory.forEach { (date, _) ->
-                        if (!date.isBefore(item.creationDate) && (item.endDate == null || !date.isAfter(item.endDate))) {
-                            currentTotal -= (item.dose ?: 0.0)
-                        }
-                    }
-                }
-
-                if (dailyDose <= 0.0) continue
-
-                val warningThresholdAmount = (warningDays * dailyDose) + 0.01
-
-                val lastWarningPrefKey = "inventory_warning_last_sent_${med.title.trim().lowercase()}"
-                val lastAmountPrefKey = "inventory_warning_last_amount_${med.title.trim().lowercase()}"
+                val lastWarningPrefKey = "inventory_warning_last_sent_${entry.key}"
+                val lastAmountPrefKey = "inventory_warning_last_amount_${entry.key}"
 
                 val lastWarningTime = (prefs.all[lastWarningPrefKey] as? Number)?.toLong() ?: 0L
                 val lastWarningAmount = (prefs.all[lastAmountPrefKey] as? Number)?.toFloat() ?: -1f
                 val currentTime = System.currentTimeMillis()
 
-                if (currentTotal <= warningThresholdAmount) {
-                    if ((currentTime - lastWarningTime > 24 * 60 * 60 * 1000) || (currentTotal.toFloat() != lastWarningAmount)) {
-                        sendInventoryWarningNotification(context, med.title, currentTotal, med.unit)
-                        prefs.edit()
-                            .putLong(lastWarningPrefKey, currentTime)
-                            .putFloat(lastAmountPrefKey, currentTotal.toFloat())
-                            .apply()
-                    }
+                if ((currentTime - lastWarningTime > 24 * 60 * 60 * 1000) || (remaining.toFloat() != lastWarningAmount)) {
+                    sendInventoryWarningNotification(context, entry.med.title, remaining, entry.med.unit)
+                    prefs.edit()
+                        .putLong(lastWarningPrefKey, currentTime)
+                        .putFloat(lastAmountPrefKey, remaining.toFloat())
+                        .apply()
                 }
             }
         }
@@ -217,21 +176,15 @@ class NotificationReceiver : BroadcastReceiver() {
                 val name = context.getString(R.string.notif_channel_alarms_name)
                 val descriptionText = context.getString(R.string.notif_channel_alarms_desc)
 
+                notificationManager.deleteNotificationChannel("med_alarms_fullscreen_v1")
                 val alarmChannel = NotificationChannel(
                     ALARM_CHANNEL_ID,
                     name,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
                     description = descriptionText
-                    val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    val audioAttributes = AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .build()
-                    setSound(alarmUri, audioAttributes)
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 1000, 1000)
+                    setSound(null, null)
+                    enableVibration(false)
                 }
 
                 val simpleNotifChannel = NotificationChannel(
@@ -327,9 +280,12 @@ class NotificationReceiver : BroadcastReceiver() {
                 val wearAlarmsEnabled = prefs.getBoolean("pref_wear_ring_alarms", false)
                 val shouldTriggerWear = useFullScreen && wearAlarmsEnabled
 
+                val serviceStarted =
+                    if (useFullScreen && !shouldTriggerWear) AlarmService.start(context) else false
+
                 createNotificationChannels(context)
                 val channelId =
-                    if (useFullScreen && !shouldTriggerWear) ALARM_CHANNEL_ID else SIMPLE_NOTIF_CHANNEL_ID
+                    if (serviceStarted) ALARM_CHANNEL_ID else SIMPLE_NOTIF_CHANNEL_ID
 
                 val notifId = validGroupItems.minOf { it.id }.toInt()
                 val isGrouped = validGroupItems.size > 1
@@ -351,11 +307,7 @@ class NotificationReceiver : BroadcastReceiver() {
                     .setAutoCancel(!useFullScreen || shouldTriggerWear)
 
                 if (useFullScreen && !shouldTriggerWear) {
-                    val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                     builder.setCategory(NotificationCompat.CATEGORY_ALARM)
-                    builder.setSound(soundUri)
-                    builder.setVibrate(longArrayOf(0, 1000, 1000))
                 } else if (shouldTriggerWear) {
                     WearSyncManager.triggerWatchAlarm(itemIds, titles, notifId)
                     builder.setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -436,10 +388,6 @@ class NotificationReceiver : BroadcastReceiver() {
 
                 val notification = builder.build()
 
-                if (useFullScreen && !shouldTriggerWear) {
-                    notification.flags = notification.flags or Notification.FLAG_INSISTENT
-                }
-
                 val notifManager =
                     context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 notifManager.notify(notifId, notification)
@@ -458,6 +406,7 @@ class NotificationReceiver : BroadcastReceiver() {
                 }
 
                 if (itemIds != null) {
+                    AlarmService.stop(context)
                     val items = DataRepository.loadData(context).toMutableList()
                     var isDataUpdated = false
 
@@ -505,6 +454,7 @@ class NotificationReceiver : BroadcastReceiver() {
                 }
 
                 if (itemIds != null) {
+                    AlarmService.stop(context)
                     val snoozeDuration = prefs.getInt(PREF_SNOOZE_DURATION, 10)
                     val alarmManager =
                         context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

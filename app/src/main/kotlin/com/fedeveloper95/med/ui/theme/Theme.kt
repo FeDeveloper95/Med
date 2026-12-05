@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -43,7 +46,7 @@ val GoogleSansFlex = FontFamily(
     )
 )
 
-@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MedTheme(
     themeOverride: Int? = null,
@@ -79,8 +82,9 @@ fun MedTheme(
         }
     }
 
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
         typography = Typography(
             displayLarge = MaterialTheme.typography.displayLarge.copy(fontFamily = GoogleSansFlex),
             displayMedium = MaterialTheme.typography.displayMedium.copy(fontFamily = GoogleSansFlex),

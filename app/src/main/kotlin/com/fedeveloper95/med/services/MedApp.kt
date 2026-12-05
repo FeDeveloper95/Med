@@ -19,9 +19,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,7 +34,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -40,11 +44,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MedicalServices
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -53,20 +54,14 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.WideNavigationRail
-import androidx.compose.material3.WideNavigationRailItem
-import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,6 +86,7 @@ import com.fedeveloper95.med.AVAILABLE_ICONS
 import com.fedeveloper95.med.BirthdayCard
 import com.fedeveloper95.med.ExpressiveTextButton
 import com.fedeveloper95.med.IllnessCard
+import com.fedeveloper95.med.elements.MainActivity.tabs.InventoryTab
 import com.fedeveloper95.med.ItemType
 import com.fedeveloper95.med.R
 import com.fedeveloper95.med.SwipeableSquishItem
@@ -102,6 +98,8 @@ import com.fedeveloper95.med.elements.MainActivity.MedDataCard
 import com.fedeveloper95.med.elements.MainActivity.MedSnackbarHost
 import com.fedeveloper95.med.elements.MainActivity.MedTopAppBar
 import com.fedeveloper95.med.elements.MainActivity.MedicineBottomSheet
+import com.fedeveloper95.med.elements.MainActivity.NavBar.MedFloatingNavigationBar
+import com.fedeveloper95.med.elements.MainActivity.NavBar.MedNavigationRail
 import com.fedeveloper95.med.elements.MainActivity.NotesBottomSheet
 import com.fedeveloper95.med.elements.MainActivity.Tabs.StatsTab
 import com.fedeveloper95.med.elements.MainActivity.Tabs.YouTab
@@ -122,11 +120,14 @@ fun MedApp(
     sortOrder: String,
     presets: List<String>,
     useBottomSheet: Boolean,
-    isExpandedScreen: Boolean,
+    windowWidthSizeClass: WindowWidthSizeClass,
     showCommunitySheet: Boolean,
+    showInventoryTab: Boolean,
     userDob: String,
     onCommunitySheetDismiss: () -> Unit
 ) {
+    val showRail = windowWidthSizeClass != WindowWidthSizeClass.Compact
+    val isTwoPane = windowWidthSizeClass == WindowWidthSizeClass.Expanded
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var fabMenuExpanded by remember { mutableStateOf(false) }
@@ -203,123 +204,54 @@ fun MedApp(
         }
     }
 
+    val onAddMenuItemClick: (ItemType, String, String?, String?) -> Unit = { type, name, iconName, colorCode ->
+        fabMenuExpanded = false
+        if (iconName == null) {
+            preFilledText = ""
+            if (type == ItemType.Medicine) showMedicineDialog = true
+            else if (type == ItemType.Illness) showIllnessDialog = true
+            else showEventDialog = true
+        } else {
+            viewModel.addItem(
+                type = type,
+                title = name,
+                iconName = iconName,
+                colorCode = colorCode,
+                times = listOf(LocalTime.now()),
+                days = null
+            )
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxSize()) {
-            if (isExpandedScreen) {
-                val wideNavRailState =
-                    rememberWideNavigationRailState(initialValue = WideNavigationRailValue.Expanded)
-                WideNavigationRail(
-                    state = wideNavRailState,
-                    modifier = Modifier.width(IntrinsicSize.Max)
-                ) {
-                    val isRailExpanded =
-                        wideNavRailState.currentValue == WideNavigationRailValue.Expanded
-                    WideNavigationRailItem(
-                        railExpanded = isRailExpanded,
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                        label = {
-                            Text(
-                                stringResource(R.string.home_tab_title),
-                                fontFamily = GoogleSansFlex
-                            )
-                        }
-                    )
-                    WideNavigationRailItem(
-                        railExpanded = isRailExpanded,
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        icon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
-                        label = {
-                            Text(
-                                stringResource(R.string.stats_tab_title),
-                                fontFamily = GoogleSansFlex
-                            )
-                        }
-                    )
-                    WideNavigationRailItem(
-                        railExpanded = isRailExpanded,
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                        label = {
-                            Text(
-                                stringResource(R.string.you_tab_title),
-                                fontFamily = GoogleSansFlex
-                            )
-                        }
-                    )
-                }
+            if (showRail) {
+                MedNavigationRail(
+                    selectedTab = selectedTab,
+                    onTabSelected = { selectedTab = it },
+                    showInventoryTab = showInventoryTab,
+                    isLargeWindow = isTwoPane,
+                    showAddAction = selectedTab == 0,
+                    menuItems = menuItems,
+                    onMenuItemClick = onAddMenuItemClick
+                )
             }
 
             Scaffold(
                 modifier = Modifier.weight(1f),
                 containerColor = MaterialTheme.colorScheme.background,
                 floatingActionButton = {
-                    if (selectedTab == 0) {
-                        Box(modifier = Modifier.wrapContentSize(unbounded = true)) {
+                    if (selectedTab == 0 && !showRail) {
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 60.dp)
+                                .wrapContentSize(unbounded = true)
+                        ) {
                             MainFAB(
                                 fabMenuExpanded = fabMenuExpanded,
                                 onExpandedChange = { fabMenuExpanded = it },
                                 menuItems = menuItems,
-                                onMenuItemClick = { type, name, iconName, colorCode ->
-                                    fabMenuExpanded = false
-                                    if (iconName == null) {
-                                        preFilledText = ""
-                                        if (type == ItemType.Medicine) showMedicineDialog = true
-                                        else if (type == ItemType.Illness) showIllnessDialog = true
-                                        else showEventDialog = true
-                                    } else {
-                                        viewModel.addItem(
-                                            type = type,
-                                            title = name,
-                                            iconName = iconName,
-                                            colorCode = colorCode,
-                                            times = listOf(LocalTime.now()),
-                                            days = null
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
-                },
-                bottomBar = {
-                    if (!isExpandedScreen) {
-                        ShortNavigationBar {
-                            ShortNavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                                label = {
-                                    Text(
-                                        stringResource(R.string.home_tab_title),
-                                        fontFamily = GoogleSansFlex
-                                    )
-                                }
-                            )
-                            ShortNavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
-                                label = {
-                                    Text(
-                                        stringResource(R.string.stats_tab_title),
-                                        fontFamily = GoogleSansFlex
-                                    )
-                                }
-                            )
-                            ShortNavigationBarItem(
-                                selected = selectedTab == 2,
-                                onClick = { selectedTab = 2 },
-                                icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                label = {
-                                    Text(
-                                        stringResource(R.string.you_tab_title),
-                                        fontFamily = GoogleSansFlex
-                                    )
-                                }
+                                onMenuItemClick = onAddMenuItemClick
                             )
                         }
                     }
@@ -337,7 +269,8 @@ fun MedApp(
                         MedTopAppBar(
                             selectedTab = selectedTab,
                             selectedDate = viewModel.selectedDate,
-                            onShowDatePicker = { showDatePicker = true }
+                            onShowDatePicker = { showDatePicker = true },
+                            showCalendarAction = !isTwoPane
                         )
 
                         AnimatedContent(
@@ -354,22 +287,7 @@ fun MedApp(
                         ) { targetTab ->
                             when (targetTab) {
                                 0 -> {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .then(if (isExpandedScreen) Modifier.padding(horizontal = 0.dp) else Modifier)
-                                    ) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                        val localeForCalendar =
-                                            if (weekStart == "sunday") Locale.US else Locale.ITALY
-                                        WeeklyCalendarPager(
-                                            selectedDate = viewModel.selectedDate,
-                                            onDateSelected = { viewModel.selectedDate = it },
-                                            locale = localeForCalendar
-                                        )
-                                        Spacer(modifier = Modifier.height(24.dp))
-
+                                    val dayPagerContent: @Composable (Modifier) -> Unit = { pagerModifier ->
                                         val initialPage = 10000
                                         val dayPagerState = rememberPagerState(
                                             initialPage = initialPage,
@@ -407,9 +325,7 @@ fun MedApp(
 
                                         HorizontalPager(
                                             state = dayPagerState,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxWidth()
+                                            modifier = pagerModifier
                                         ) { page ->
                                             val daysDiff = page - initialPage
                                             val pageDate = today.plusDays(daysDiff.toLong())
@@ -559,7 +475,7 @@ fun MedApp(
                                                         }
                                                     }
                                                 } else {
-                                                    if (isExpandedScreen) {
+                                                    if (showRail) {
                                                         LazyVerticalGrid(
                                                             columns = GridCells.Adaptive(minSize = 340.dp),
                                                             modifier = Modifier
@@ -832,7 +748,7 @@ fun MedApp(
                                                             }
                                                             item(span = { GridItemSpan(maxLineSpan) }) {
                                                                 Spacer(
-                                                                    modifier = Modifier.height(100.dp)
+                                                                    modifier = Modifier.height(24.dp)
                                                                 )
                                                             }
                                                         }
@@ -1118,6 +1034,82 @@ fun MedApp(
                                             }
                                         }
                                     }
+
+                                    if (isTwoPane) {
+                                        Row(modifier = Modifier.fillMaxSize()) {
+                                            val calendarState = rememberDatePickerState(
+                                                initialSelectedDateMillis = viewModel.selectedDate.toEpochDay() * 86400000L
+                                            )
+                                            LaunchedEffect(viewModel.selectedDate) {
+                                                val millis = viewModel.selectedDate.toEpochDay() * 86400000L
+                                                if (calendarState.selectedDateMillis != millis) {
+                                                    calendarState.selectedDateMillis = millis
+                                                    calendarState.displayedMonthMillis = millis
+                                                }
+                                            }
+                                            LaunchedEffect(calendarState) {
+                                                snapshotFlow { calendarState.selectedDateMillis }.collect { millis ->
+                                                    if (millis != null) {
+                                                        val date = LocalDate.ofEpochDay(millis / 86400000L)
+                                                        if (viewModel.selectedDate != date) {
+                                                            viewModel.selectedDate = date
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .width(376.dp)
+                                                    .fillMaxHeight()
+                                                    .verticalScroll(rememberScrollState())
+                                                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 16.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(28.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                                                ) {
+                                                    DatePicker(
+                                                        state = calendarState,
+                                                        title = null,
+                                                        headline = null,
+                                                        showModeToggle = false,
+                                                        colors = DatePickerDefaults.colors(containerColor = Color.Transparent)
+                                                    )
+                                                }
+                                            }
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            ) {
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                dayPagerContent(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+
+                                            val localeForCalendar =
+                                                if (weekStart == "sunday") Locale.US else Locale.ITALY
+                                            WeeklyCalendarPager(
+                                                selectedDate = viewModel.selectedDate,
+                                                onDateSelected = { viewModel.selectedDate = it },
+                                                locale = localeForCalendar
+                                            )
+                                            Spacer(modifier = Modifier.height(24.dp))
+
+                                            dayPagerContent(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth()
+                                            )
+                                        }
+                                    }
                                 }
 
                                 1 -> {
@@ -1133,10 +1125,17 @@ fun MedApp(
                                 2 -> {
                                     YouTab()
                                 }
+
+                                3 -> {
+                                    InventoryTab(
+                                        viewModel = viewModel,
+                                        snackbarBottomPadding = if (!showRail) 96.dp else 16.dp
+                                    )
+                                }
                             }
                         }
                     }
-                    if (fabMenuExpanded) {
+                    if (fabMenuExpanded && !showRail) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1147,6 +1146,16 @@ fun MedApp(
                                 ) { fabMenuExpanded = false }
                         )
                     }
+                    if (!showRail) {
+                        MedFloatingNavigationBar(
+                            selectedTab = selectedTab,
+                            onTabSelected = { selectedTab = it },
+                            showInventoryTab = showInventoryTab,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1154,7 +1163,7 @@ fun MedApp(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (!isExpandedScreen) 180.dp else 120.dp)
+                .padding(bottom = if (!showRail) 180.dp else 24.dp)
         )
     }
 

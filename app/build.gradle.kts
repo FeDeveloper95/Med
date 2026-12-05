@@ -6,14 +6,18 @@ plugins {
 
 android {
     namespace = "com.fedeveloper95.med"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.fedeveloper95.med"
         minSdk = 26
         targetSdk = 37
-        versionCode = 211
-        versionName = "2.1.1"
+        versionCode = 22
+        versionName = "2.2"
         ndk {
             abiFilters.addAll(setOf("arm64-v8a", "x86_64"))
         }
@@ -86,6 +90,9 @@ dependencies {
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.compose.markdown)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.documentfile)
     implementation(libs.coil.compose)
     implementation(libs.material)
     implementation(libs.androidx.compose.foundation)

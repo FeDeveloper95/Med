@@ -29,6 +29,16 @@ data class UpdateInfo(
     val downloadUrl: String
 )
 
+enum class UpdateVariant(val prefValue: String, val assetPattern: Regex, val filePrefix: String) {
+    Standard("standard", Regex("^Med-\\d+(\\.\\d+)*\\.apk$", RegexOption.IGNORE_CASE), "Med"),
+    Foss("foss", Regex("^Med-FOSS-\\d+(\\.\\d+)*\\.apk$", RegexOption.IGNORE_CASE), "Med_FOSS");
+
+    companion object {
+        fun fromPref(value: String?): UpdateVariant =
+            entries.firstOrNull { it.prefValue == value } ?: Standard
+    }
+}
+
 sealed class UpdateStatus {
     object Idle : UpdateStatus()
     object Checking : UpdateStatus()
@@ -43,8 +53,25 @@ object Updater {
     private const val GITHUB_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases"
     private const val CHANNEL_ID = "update_channel"
+    private const val PREFS_NAME = "med_settings"
+    private const val PREF_UPDATE_VARIANT = "pref_update_variant"
 
-    suspend fun checkForUpdates(currentVersion: String): UpdateInfo? = withContext(Dispatchers.IO) {
+    fun getSelectedVariant(context: Context): UpdateVariant {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return UpdateVariant.fromPref(prefs.getString(PREF_UPDATE_VARIANT, null))
+    }
+
+    fun setSelectedVariant(context: Context, variant: UpdateVariant) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_UPDATE_VARIANT, variant.prefValue)
+            .apply()
+    }
+
+    suspend fun checkForUpdates(
+        currentVersion: String,
+        variant: UpdateVariant = UpdateVariant.Standard
+    ): UpdateInfo? = withContext(Dispatchers.IO) {
         try {
             val url = URL(GITHUB_API_URL)
             val connection = url.openConnection() as HttpURLConnection
@@ -55,29 +82,30 @@ object Updater {
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
                 val jsonArray = JSONArray(response)
 
-                if (jsonArray.length() > 0) {
-                    val latestRelease = jsonArray.getJSONObject(0)
+                for (r in 0 until jsonArray.length()) {
+                    val release = jsonArray.getJSONObject(r)
+                    if (release.optBoolean("draft", false)) continue
 
-                    val tagName = latestRelease.getString("tag_name").replace("v", "")
-                    val changelog = latestRelease.optString("body", "No changelog available")
-                    val assets = latestRelease.getJSONArray("assets")
+                    val tagName = release.getString("tag_name").replace("v", "")
+                    val changelog = release.optString("body", "No changelog available")
+                    val assets = release.getJSONArray("assets")
 
                     var downloadUrl = ""
                     for (i in 0 until assets.length()) {
                         val asset = assets.getJSONObject(i)
                         val assetName = asset.getString("name")
-                        if (assetName.endsWith(".apk") &&
-                            !assetName.contains("Wear", ignoreCase = true) &&
-                            !assetName.contains("WearOS", ignoreCase = true)
-                        ) {
+                        if (variant.assetPattern.matches(assetName)) {
                             downloadUrl = asset.getString("browser_download_url")
                             break
                         }
                     }
 
-                    if (isNewer(tagName, currentVersion) && downloadUrl.isNotEmpty()) {
+                    if (downloadUrl.isEmpty()) continue
+
+                    if (isNewer(tagName, currentVersion)) {
                         return@withContext UpdateInfo(tagName, changelog, downloadUrl)
                     }
+                    break
                 }
             }
         } catch (e: Exception) {
@@ -86,9 +114,14 @@ object Updater {
         return@withContext null
     }
 
-    fun startDownload(context: Context, url: String, version: String) {
+    fun startDownload(
+        context: Context,
+        url: String,
+        version: String,
+        variant: UpdateVariant = UpdateVariant.Standard
+    ) {
         try {
-            val fileName = "Med_$version.apk"
+            val fileName = "${variant.filePrefix}_$version.apk"
             val request = DownloadManager.Request(Uri.parse(url))
                 .setTitle(context.getString(R.string.download_title))
                 .setDescription(context.getString(R.string.download_desc, version))

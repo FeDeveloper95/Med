@@ -198,7 +198,14 @@ object DataRepository {
         try {
             val jsonArray = JSONArray()
             items.forEach { jsonArray.put(it.toJson()) }
-            File(context.filesDir, NEW_FILE).writeText(jsonArray.toString())
+            val target = File(context.filesDir, NEW_FILE)
+            val tmp = File(context.filesDir, "$NEW_FILE.tmp")
+            tmp.writeText(jsonArray.toString())
+            if (!tmp.renameTo(target)) {
+                target.writeText(jsonArray.toString())
+                tmp.delete()
+            }
+            Backup.onLocalChange(context)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -276,6 +283,7 @@ class MedViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadData()
         syncToWear()
+        Backup.attach(getApplication())
 
         _items.filter { it.type == ItemType.Medicine }.forEach { item ->
             try {
@@ -662,15 +670,47 @@ class MedViewModel(application: Application) : AndroidViewModel(application) {
         totalQuantity: Double = 0.0
     ) {
         val context = getApplication<Application>()
-        val groupId = originalItem.groupId ?: System.currentTimeMillis()
+        val oldGroupId = originalItem.groupId ?: System.currentTimeMillis()
+        val splitDate = selectedDate
+        val shouldSplit = originalItem.type != ItemType.Illness &&
+                splitDate.isAfter(originalItem.creationDate)
 
-        val existingGroupItems = _items.filter { it.groupId == groupId }
+        val existingGroupItems = _items.filter { it.groupId == oldGroupId }
+        val newCreationDate: LocalDate
+        val groupId: Long
         val combinedHistory = HashMap<LocalDate, LocalTime>()
-        existingGroupItems.forEach { item ->
-            combinedHistory.putAll(item.takenHistory)
-        }
 
-        _items.removeAll { it.groupId == groupId }
+        if (shouldSplit) {
+            groupId = System.currentTimeMillis()
+            newCreationDate = splitDate
+            existingGroupItems.forEach { item ->
+                item.takenHistory.forEach { (date, time) ->
+                    if (!date.isBefore(splitDate)) combinedHistory[date] = time
+                }
+            }
+            val closingDate = splitDate.minusDays(1)
+            for (i in _items.indices) {
+                val item = _items[i]
+                if (item.groupId == oldGroupId) {
+                    val limitedEnd = if (item.endDate == null || item.endDate.isAfter(closingDate)) closingDate else item.endDate
+                    val closed = item.copy(
+                        endDate = limitedEnd,
+                        takenHistory = HashMap(item.takenHistory.filterKeys { !it.isAfter(closingDate) })
+                    )
+                    _items[i] = closed
+                    if (closed.type == ItemType.Medicine) {
+                        NotificationReceiver.scheduleNotification(context, closed)
+                    }
+                }
+            }
+        } else {
+            groupId = oldGroupId
+            newCreationDate = originalItem.creationDate
+            existingGroupItems.forEach { item ->
+                combinedHistory.putAll(item.takenHistory)
+            }
+            _items.removeAll { it.groupId == oldGroupId }
+        }
 
         val freqLabel = if (intervalGap == 14) context.getString(R.string.frequency_unit_biweek)
         else if (days != null) context.getString(R.string.frequency_specific_days)
@@ -688,9 +728,9 @@ class MedViewModel(application: Application) : AndroidViewModel(application) {
                 iconName = iconName,
                 colorCode = colorCode,
                 frequencyLabel = freqLabel,
-                creationDate = originalItem.creationDate,
+                creationDate = newCreationDate,
                 creationTime = time,
-                takenHistory = combinedHistory,
+                takenHistory = HashMap(combinedHistory),
                 recurrenceDays = days,
                 endDate = originalItem.endDate,
                 notes = notes,
